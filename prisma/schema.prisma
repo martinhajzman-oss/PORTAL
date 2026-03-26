@@ -1,0 +1,283 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Uživatelé ────────────────────────────────────────────────────────────────
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String
+  password  String
+  role      UserRole @default(USER)
+  avatar    String?
+  position  String?  // Pracovní pozice
+  phone     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Vztahy
+  posts          Post[]
+  tasks          Task[]          @relation("TaskAssignee")
+  createdTasks   Task[]          @relation("TaskCreator")
+  documents      Document[]
+  comments       Comment[]
+  taskComments   TaskComment[]
+
+  @@map("users")
+}
+
+enum UserRole {
+  ADMIN
+  MANAGER
+  USER
+}
+
+// ─── Nástěnka (Posts/Announcements) ───────────────────────────────────────────
+
+model Post {
+  id          String     @id @default(cuid())
+  title       String
+  content     String
+  category    PostCategory @default(GENERAL)
+  pinned      Boolean    @default(false)
+  authorId    String
+  author      User       @relation(fields: [authorId], references: [id])
+  attachments Attachment[]
+  comments    Comment[]
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@map("posts")
+}
+
+enum PostCategory {
+  GENERAL
+  IMPORTANT
+  EVENT
+  IT
+  HR
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  content   String
+  postId    String
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User     @relation(fields: [authorId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@map("comments")
+}
+
+// ─── Úkoly ────────────────────────────────────────────────────────────────────
+
+model Task {
+  id          String       @id @default(cuid())
+  title       String
+  description String?
+  status      TaskStatus   @default(TODO)
+  priority    TaskPriority @default(MEDIUM)
+  dueDate     DateTime?
+  assigneeId  String?
+  assignee    User?        @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  creatorId   String
+  creator     User         @relation("TaskCreator", fields: [creatorId], references: [id])
+  projectId   String?
+  project     Project?     @relation(fields: [projectId], references: [id])
+  tags        String[]     @default([])
+  comments    TaskComment[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@map("tasks")
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  REVIEW
+  DONE
+  CANCELLED
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+model Project {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  color       String   @default("#3b82f6")
+  tasks       Task[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("projects")
+}
+
+model TaskComment {
+  id        String   @id @default(cuid())
+  content   String
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User     @relation(fields: [authorId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@map("task_comments")
+}
+
+// ─── Dokumenty / Wiki ─────────────────────────────────────────────────────────
+
+model Document {
+  id          String       @id @default(cuid())
+  title       String
+  content     String?      // Markdown obsah pro wiki stránky
+  type        DocumentType @default(FILE)
+  mimeType    String?
+  size        Int?         // Velikost v bytech
+  url         String?      // URL souboru
+  folderId    String?
+  folder      Folder?      @relation(fields: [folderId], references: [id])
+  authorId    String
+  author      User         @relation(fields: [authorId], references: [id])
+  tags        String[]     @default([])
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@map("documents")
+}
+
+enum DocumentType {
+  FILE
+  WIKI
+  FOLDER
+}
+
+model Folder {
+  id        String     @id @default(cuid())
+  name      String
+  parentId  String?
+  parent    Folder?    @relation("FolderHierarchy", fields: [parentId], references: [id])
+  children  Folder[]   @relation("FolderHierarchy")
+  documents Document[]
+  createdAt DateTime   @default(now())
+
+  @@map("folders")
+}
+
+model Attachment {
+  id        String   @id @default(cuid())
+  name      String
+  url       String
+  mimeType  String
+  size      Int
+  postId    String
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@map("attachments")
+}
+
+// ─── ABRA GEN Analytika ────────────────────────────────────────────────────────
+
+// Cache pro data z ABRA GEN (aktualizována přes API nebo CSV import)
+model AbraInvoice {
+  id            String        @id @default(cuid())
+  abraId        String        @unique // ID z ABRA systému
+  number        String        // Číslo faktury
+  type          InvoiceType
+  date          DateTime
+  dueDate       DateTime?
+  totalAmount   Decimal       @db.Decimal(15, 2)
+  vatAmount     Decimal       @db.Decimal(15, 2)
+  currency      String        @default("CZK")
+  status        InvoiceStatus @default(UNPAID)
+  partnerId     String?
+  partnerName   String?
+  partnerIco    String?
+  description   String?
+  syncedAt      DateTime      @default(now())
+  createdAt     DateTime      @default(now())
+
+  @@index([date])
+  @@index([type])
+  @@map("abra_invoices")
+}
+
+enum InvoiceType {
+  ISSUED    // Vydané faktury (příjmy / tržby)
+  RECEIVED  // Přijaté faktury (nákupy / náklady)
+}
+
+enum InvoiceStatus {
+  PAID
+  UNPAID
+  OVERDUE
+  CANCELLED
+}
+
+model AbraPartner {
+  id        String   @id @default(cuid())
+  abraId    String   @unique
+  name      String
+  ico       String?
+  dic       String?
+  email     String?
+  phone     String?
+  address   String?
+  type      PartnerType @default(BOTH)
+  syncedAt  DateTime @default(now())
+
+  @@map("abra_partners")
+}
+
+enum PartnerType {
+  CUSTOMER
+  SUPPLIER
+  BOTH
+}
+
+// Log synchronizace s ABRA GEN
+model AbraSyncLog {
+  id         String      @id @default(cuid())
+  type       SyncType
+  status     SyncStatus
+  source     SyncSource  @default(API)
+  recordsIn  Int         @default(0)
+  recordsOut Int         @default(0)
+  error      String?
+  startedAt  DateTime    @default(now())
+  finishedAt DateTime?
+
+  @@map("abra_sync_logs")
+}
+
+enum SyncType {
+  INVOICES
+  PARTNERS
+  FULL
+}
+
+enum SyncStatus {
+  RUNNING
+  SUCCESS
+  FAILED
+}
+
+enum SyncSource {
+  API
+  CSV
+  MANUAL
+}
